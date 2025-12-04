@@ -1,56 +1,22 @@
 # src/order_service.py
-from dataclasses import dataclass
-from typing import Dict, List, Any, Tuple
-
-OrderDict = Dict[str, int | bool | None]
+from pydantic import BaseModel, Field, ValidationError, field_validator
+from typing import Dict, List, Any
 
 
-# -----------------------------------------------------------------
-# DOMAIN MODEL
-# -----------------------------------------------------------------
+class Order(BaseModel):
+    """
+    Domain model.
+    """
 
-@dataclass
-class ProcessedOrder:
     id: int
-    status: str
-    priority: bool
+    amount: float = Field(..., gt=0)
+    priority: bool = False
 
-# -----------------------------------------------------------------
-# VALIDARION LAYER
-# -----------------------------------------------------------------
-
-
-class OrderValidate:
-    @staticmethod
-    def validate(item: Dict[str, Any]) -> Tuple[bool, Dict[str, Any]]:
-        """
-        Basic validation for required fields
-        Returns (true, clean_data) or (False, error_dict)
-        """
-        # Always ensure ID is preserved
-        order_id = item.get("id")
-
-        amount = item.get("amount")
-
-        # Missing amount or invalid amount
-        if amount is None or not isinstance(amount, (int, float)):
-            return False, {"id": order_id, "status": "error"}
-        if amount <= 0:
-            return False, {"id": order_id, "status": "error"}
-
-        # Priority defaults to False if missing
-        priority = bool(item.get("priority", False))
-
-        # Clean order
-        return True, {
-            "id": order_id,
-            "status": "ok",
-            "priority": priority,
-        }
-
-# -----------------------------------------------------------------
-# SORTING LOGIC
-# -----------------------------------------------------------------
+    @field_validator("amount")
+    def validate_amount(cls, v):
+        if v <= 0:
+            raise ValueError("Amount must be > 0")
+        return v
 
 
 def order_by_priotity(results: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -59,32 +25,26 @@ def order_by_priotity(results: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """
     return sorted(results, key=lambda x: not x.get("priority", False))
 
-# -----------------------------------------------------------------
-# PROCESSOR (Main, entrypoint)
-# -----------------------------------------------------------------
-
 
 def process_orders(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """
-    Orchestrates the entire flow:
-    - validate
-    - transform
-    - sort
+    Main function.
     """
-    processed = []
+
+    results = []
+
     for item in items:
-        ok, data = OrderValidate.validate(item)
+        try:
+            order = Order(**item)
+            results.append({
+                "id": order.id,
+                "status": "ok",
+                "priority": order.priority
+            })
+        except ValidationError:
+            results.append({
+                "id": item.get("id"),
+                "status": "error"
+            })
 
-        if not ok:
-            processed.append(data)
-            continue
-
-        # Valid order output
-        processed.append({
-            "id": data["id"],
-            "status": "ok",
-            "priority": data["priority"],
-        })
-
-    # Rerurn order by priority
-    return order_by_priotity(processed)
+    return order_by_priotity(results)
